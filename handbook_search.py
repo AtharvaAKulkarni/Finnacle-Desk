@@ -67,7 +67,46 @@ def search(question: str) -> List[dict]:
     with rule_id, title, text and source (from the passage's metadata), and score: how close it is,
     from 0 to 1, which is 1 minus the cosine distance Chroma returns.
     """
-    raise NotImplementedError("Module 2: fill in search()")
+    try:
+        # Step 5: Embed the question
+        embedding = embed_question(question)
+        
+        # Step 6: Query the Chroma collection
+        collection = open_collection()
+        results = collection.query(
+            query_embeddings=[embedding],
+            n_results=TOP_K
+        )
+        
+        # Step 7: Build passage dicts with scores
+        passages = []
+        
+        # Chroma returns results as nested lists, extract first element
+        ids = results['ids'][0] if results['ids'] else []
+        distances = results['distances'][0] if results['distances'] else []
+        metadatas = results['metadatas'][0] if results['metadatas'] else []
+        
+        for rule_id, distance, metadata in zip(ids, distances, metadatas):
+            # Score is 1 minus cosine distance, clamped to [0, 1]
+            score = max(0.0, min(1.0, 1.0 - distance))
+            
+            passage = {
+                "rule_id": metadata["rule_id"],
+                "title": metadata["title"],
+                "text": metadata["text"],
+                "source": metadata["source"],
+                "score": score
+            }
+            passages.append(passage)
+        
+        # Step 8: Sort by score descending (best first) and return
+        passages.sort(key=lambda p: p["score"], reverse=True)
+        return passages
+        
+    except Exception as e:
+        # Return empty list on any error
+        logger.error(f"Search failed: {e}")
+        return []
 
 
 def found_rule_ids(reply: str, passages: List[dict]) -> List[str]:
@@ -76,4 +115,22 @@ def found_rule_ids(reply: str, passages: List[dict]) -> List[str]:
     A rule ID the search didn't find (for example a made-up FIN-099) is never in the list, so the desk
     never shows it as a source.
     """
-    raise NotImplementedError("Module 2: fill in found_rule_ids()")
+    # Step 9: Extract rule IDs from reply
+    reply_ids = RULE_ID.findall(reply)
+    
+    # Step 10: Build the passages ID set (uppercase for case-insensitive matching)
+    passage_ids_set = {p["rule_id"].upper() for p in passages}
+    
+    # Step 11 & 12: Filter and deduplicate, return in first-mention order
+    found_ids = []
+    seen = set()
+    
+    for rule_id in reply_ids:
+        rule_id_upper = rule_id.upper()
+        # Check if this ID is in the passages and we haven't seen it yet
+        if rule_id_upper in passage_ids_set and rule_id_upper not in seen:
+            found_ids.append(rule_id_upper)
+            seen.add(rule_id_upper)
+    
+    return found_ids
+

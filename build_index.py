@@ -98,7 +98,53 @@ def split_into_rules(text: str) -> list[dict]:
     Return a list of dicts, in handbook order, each with:
     rule_id, title, text, and full_content = f"{rule_id} {title}\n\n{text}" (the text that is embedded).
     """
-    raise NotImplementedError("Module 2: fill in split_into_rules()")
+    # Step 1: Find all rule headings using RULE_ID_PATTERN
+    matches = list(RULE_ID_PATTERN.finditer(text))
+    
+    if not matches:
+        logger.warning("No rules found in handbook text")
+        return []
+    
+    rules = []
+    
+    # Step 2 & 3: Extract text between headings and build rule dicts
+    for i, match in enumerate(matches):
+        rule_id = match.group(1)
+        title = match.group(2)
+        
+        # Find the start of this rule's content (after the heading line)
+        heading_end = match.end()
+        # Skip to the next newline after the heading
+        content_start = text.find('\n', heading_end)
+        if content_start == -1:
+            content_start = heading_end
+        else:
+            content_start += 1  # Move past the newline
+        
+        # Find the end of this rule's content (start of next heading or end of text)
+        if i + 1 < len(matches):
+            content_end = matches[i + 1].start()
+        else:
+            content_end = len(text)
+        
+        # Extract and trim the text
+        rule_text = text[content_start:content_end].strip()
+        
+        # Build full_content for embedding
+        full_content = f"{rule_id} {title}\n\n{rule_text}"
+        
+        rules.append({
+            "rule_id": rule_id,
+            "title": title,
+            "text": rule_text,
+            "full_content": full_content
+        })
+    
+    # Step 4: Validate count and return
+    if len(rules) != 12:
+        logger.warning(f"Expected 12 rules, found {len(rules)}")
+    
+    return rules
 
 
 @traceable(run_type="llm", name="embed_passages")
