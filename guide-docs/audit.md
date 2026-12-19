@@ -103,3 +103,8 @@ Follow the classroom G.U.I.D.E. workflow in `.kiro/steering/`. Before you write 
 **Done:** Implemented get_my_expense_claims tool in server.py with empty input model, asker validation from metadata, CSV reading and filtering, sorting newest first, JSON return. All 24 checkboxes ticked. All tests pass: pytest 7/7, tools_check.py for E017 (only EXP-0033), E012 (EXP-0031 and EXP-0027 newest first), check.py 8/8. Test report written quoting real output.
 **Decision:** Code and test run complete, ready for Finish stage and commit.
 
+## Finish, 2026-12-19T10:54:07Z
+**Student said:** (commit request)
+**Done:** Updated guide-state.md to Finish stage. Staged all files with `git add -A`. Key check found no keys (exit code 1). Committed 29 files with message "Module 3a: the claims tool" (commit 3811f63). Working tree is clean.
+**Decision:** Module 3a complete.
+
