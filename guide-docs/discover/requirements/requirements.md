@@ -1,129 +1,87 @@
-# Requirements — Module 2: RAG over the handbook
+# Requirements: Module 3a - Expense Claims Tool
 
 ## Goal
 
-Enable FinnacleDesk to answer Finance questions using the company handbook instead of Gemini's general knowledge. The desk must find relevant handbook rules, give them to Gemini as context, and show as sources only the rules that the search actually found — never a made-up rule ID like FIN-099 that Gemini invents.
+Add a secure tool to the MCP server that allows employees to retrieve their own expense claims. The tool must enforce data privacy: an employee can only see their own claims, never another employee's data.
 
-This is **retrieval-augmented generation (RAG)**: the AI gets grounded context from a knowledge base, so answers are verifiable and traceable to specific company policies.
+## Functional Requirements
 
-## Functional requirements
+### FR1: Tool Declaration
+The tool `get_my_expense_claims` must be registered as an MCP tool in `finnacle_mcp_server/server.py` using the `@mcp.tool()` decorator, following the same pattern as `search_handbook`.
 
-**R1 — Parse the handbook into one passage per rule**
+**Test:** The test `test_the_tool_exists()` checks that the tool appears in the MCP server's tool list.
 
-`split_into_rules(text)` in `build_index.py` must parse the cleaned handbook text and return a list of dicts, one per rule, in handbook order. Each rule is identified by a heading that matches `RULE_ID_PATTERN` (e.g., `### **FIN-001 Meals**`).
+### FR2: Zero-Input Interface
+The tool must accept no input parameters. The Pydantic input model must have no fields, so the AI model has no way to specify which employee's claims to retrieve.
 
-Each dict has:
-- `rule_id`: the rule's ID (e.g., `"FIN-001"`)
-- `title`: the rule's title (e.g., `"Meals"`)
-- `text`: the rule's content, from right after the heading line to the start of the next heading (or end of handbook), with leading/trailing whitespace trimmed. The heading line itself is NOT in `text`.
-- `full_content`: `f"{rule_id} {title}\n\n{text}"` — this is what gets embedded
+**Test:** The test `test_the_tool_takes_no_inputs()` verifies the tool's input schema has no properties.
 
-The function should return whatever rules it finds. If the count is not 12 (the expected number for the saved handbook), log a warning but still return the results.
+### FR3: Identity from System
+The tool must read the asker's employee ID from the request metadata using `getattr(ctx.request_context.meta, "asker_id", None)`. If no asker_id is present, the tool must raise an error with the message "Cannot retrieve claims: the asker's identity is missing".
 
-**How tested:**
-- `test_the_handbook_splits_into_its_12_rules()` checks that the saved handbook yields 12 rules with valid IDs matching the pattern.
-- `test_each_rule_has_its_id_title_and_text()` checks FIN-001 has title "Meals", text contains "2,500", text does NOT contain "FIN-003" (proving it stops at the next rule), and `full_content` starts with "FIN-001 Meals".
+**Test:** The test `test_a_call_with_no_asker_is_refused()` verifies that a call without asker_id fails with an error mentioning "asker".
 
----
+### FR4: Data Filtering
+The tool must return only the expense claims where the `employee_id` field matches the asker's ID. Claims of other employees must never be included.
 
-**R2 — Search the handbook for the closest passages**
+**Test:** The test `test_an_employee_sees_only_their_own_claims()` checks that employee E017 sees only claim EXP-0033, and `test_claims_come_newest_first()` verifies that E012's claims all have employee_id E012.
 
-`search(question)` in `handbook_search.py` must find the TOP_K (5) handbook passages closest in meaning to the question, using **semantic search with embeddings and cosine similarity**.
+### FR5: Sorting
+Claims must be returned with the newest first, sorted by `submitted_on` date in descending order.
 
-Steps:
-1. Embed the question using the given `embed_question(question)` helper
-2. Open the Chroma collection using the given `open_collection()` helper
-3. Query the collection for the TOP_K closest passages
-4. Convert each result to a dict with:
-   - `rule_id`, `title`, `text`, `source` (from the passage's metadata)
-   - `score`: how close the passage is, from 0 (completely different) to 1 (identical). This is `1 - cosine_distance`, clamped to [0, 1].
+**Test:** The test `test_claims_come_newest_first()` verifies that E012's claims appear as EXP-0031 then EXP-0027 (submitted 2026-12-02 before 2026-11-21).
 
-Return the passages sorted best-first (highest score first). If the index is empty or embedding fails, return an empty list.
+### FR6: Response Structure
+The tool must return a JSON array. Each claim must include these fields:
+- `claim_id` (string, e.g. "EXP-0033")
+- `employee_id` (string, e.g. "E017")
+- `expense_date` (string in YYYY-MM-DD format, e.g. "2026-12-07")
+- `vendor` (string, e.g. "The Bay Leaf")
+- `category` (string, e.g. "client_entertainment")
+- `amount` (number in rupees, e.g. 4200)
+- `status` (string, e.g. "pending" or "approved")
+- `decided_by` (string, empty if pending)
+- `submitted_on` (string in YYYY-MM-DD format, e.g. "2026-12-08")
 
-**How tested:**
-- `test_the_closest_rule_comes_first()` uses a fake index with 4 rules and a fake embedder that points to FIN-003. Checks that FIN-003 is first and its score is > 0.99.
-- `test_passages_are_best_first_with_all_their_fields()` checks scores are descending, all in [0, 1], each passage has all required fields, and at most TOP_K passages are returned.
-- `test_live_the_meal_question_finds_fin_001()` (skipped unless RUN_LIVE=1) checks the real index finds FIN-001 in the top 3 for "What is my meal limit?".
+**Test:** The test `test_each_claim_has_the_described_fields()` validates all eight fields are present and `expense_date` is formatted as "2026-12-07".
 
----
+### FR7: Empty Result for Unknown Employee
+If the asker_id is not found in any expense claims (e.g., a new employee or ID like E999), the tool must return an empty list, not an error.
 
-**R3 — Filter citations to only rule IDs the search actually found**
+**Test:** The test `test_an_unknown_employee_gets_no_claims()` expects an empty list for E999.
 
-`found_rule_ids(reply, passages)` in `handbook_search.py` must extract the rule IDs the reply mentions and keep only those that appear in the passages list (meaning the search actually found them). Return them in the order the reply first mentions them, with no duplicates.
+### FR8: Tool Description
+The tool's docstring must describe what it returns, the format of each field (dates as YYYY-MM-DD, amounts in rupees), and that it takes no input. This description is what the AI model sees when deciding whether to call the tool.
 
-This is **plain Python string processing**, no AI call. Steps:
-1. Find all rule IDs in the reply using the given `RULE_ID` regex (`r"\b[A-Z]+-\d{3}\b"`)
-2. Match case-insensitively: `FIN-001`, `fin-001`, and `Fin-001` all match
-3. Build the set of rule IDs from the passages
-4. Filter the reply's IDs to only those in the passages set
-5. Remove duplicates, keeping first-mention order
-
-**How tested:**
-- `test_only_rule_ids_the_search_found_are_kept()` gives passages `[FIN-001, FIN-003]` and reply mentioning `FIN-099, FIN-001` twice. Expects `["FIN-001"]` only.
-- `test_a_made_up_rule_is_never_shown_as_a_source()` patches the handler to return passages `[FIN-001, FIN-011]` and a reply citing both plus `FIN-099`. Checks the response's citations list has only FIN-001 (the reply names FIN-099, but the search never found it, so it's filtered out).
-
----
+**Test:** Manual review of the docstring confirms it guides the model correctly.
 
 ## Guardrails
 
-**G1 — Rule text boundaries are precise**
+### G1: No Cross-Employee Data Leakage
+**Risk:** An employee seeing another employee's expense claims violates data privacy and could expose sensitive financial information.
 
-Each rule's `text` must stop exactly at the next heading, so no rule swallows content from the next one. The heading line itself is excluded from `text` but included in `full_content`.
+**Enforcement:** The tool reads `asker_id` from system-controlled metadata, never from model-generated arguments. The tool filters claims by exact employee_id match. The input schema is validated to have zero fields.
 
-**How enforced:** The parsing logic finds all headings with `RULE_ID_PATTERN`, then extracts the content between consecutive headings.
+**Test:** The test suite verifies E017 sees only EXP-0033 (their claim), not E012's claims EXP-0031 and EXP-0027.
 
-**How tested:** `test_each_rule_has_its_id_title_and_text()` checks FIN-001's text does NOT contain "FIN-003" (which would indicate it swallowed the next rule).
+### G2: No Unauthenticated Access
+**Risk:** A tool call without an asker could return all claims or fail silently, exposing data.
 
----
+**Enforcement:** The tool checks for `asker_id` and raises an error immediately if it's None or missing, before reading any data.
 
-**G2 — Search scores are always between 0 and 1**
+**Test:** The test `test_a_call_with_no_asker_is_refused()` confirms the tool fails and returns an error when called without metadata.
 
-The score must be `1 - cosine_distance`, clamped to [0, 1]. Chroma returns cosine distances in [0, 2], so negative scores (from floating-point errors) or scores > 1 must be clamped.
+### G3: No Output to stdout
+**Risk:** The MCP server uses stdout for protocol messages. Any print() statement breaks the connection.
 
-**How enforced:** `score = max(0.0, min(1.0, 1.0 - distance))`
+**Enforcement:** All logging must use the `logger` and go to stderr. No print() calls are allowed in the tool.
 
-**How tested:** `test_passages_are_best_first_with_all_their_fields()` checks `all(0.0 <= s <= 1.0 for s in scores)`.
+**Test:** The tool runs successfully in the MCP server without connection errors.
 
----
+## How Requirements Will Be Tested
 
-**G3 — Made-up rule IDs never appear as sources**
+1. **Unit tests:** `uv run pytest tests/test_module3a.py` must pass all seven tests.
+2. **Manual verification:** `uv run tools_check.py --as E017` returns only EXP-0033, and `--as E012` returns only E012's claims, newest first.
+3. **Code quality:** `uv run check.py` validates code style and correctness.
+4. **Integration:** The tool appears in the MCP server's tool list and responds to calls through `mcp_runtime.py` with the correct data format.
 
-A rule ID that Gemini invents (like FIN-099, which doesn't exist) must never be in the citations list, even if the reply mentions it.
-
-**How enforced:** `found_rule_ids()` filters the reply's IDs against the passages list. Only IDs from passages are kept.
-
-**How tested:**
-- `test_only_rule_ids_the_search_found_are_kept()` explicitly checks FIN-099 is excluded.
-- `test_a_made_up_rule_is_never_shown_as_a_source()` checks the full handler flow: passages don't include FIN-099, reply mentions it, citations list excludes it.
-
----
-
-**G4 — No changes to given code**
-
-The given helpers, download, embedding, Chroma setup, and handler logic must stay exactly as they are. Only the three named functions change.
-
-**How enforced:** Follow the execution plan, which lists only `build_index.py` and `handbook_search.py`.
-
-**How tested:** Manual review before commit: `git status` shows only those two files and `guide-docs/`.
-
----
-
-**G5 — API keys stay in `.env`**
-
-Keys are read from environment variables only, never printed, logged, or written to files.
-
-**How enforced:** The given `embed_question()` and `embed_passages()` already use `os.getenv("GEMINI_API_KEY")`. No new key access is added.
-
-**How tested:** At Finish, run the key check on staged files. It must find nothing.
-
----
-
-## Success criteria (from the module prompt)
-
-The module is complete when all five of these pass, with real output printed:
-
-1. **`uv run pytest tests/test_module2.py`** — all tests pass (the live test is skipped unless `RUN_LIVE=1`)
-2. **`uv run build_index.py`** — ends with "Rules indexed: 12"
-3. **`uv run ask.py "What is my meal limit?" --as E012`** — cites FIN-001, and citations list only rules the reply names
-4. **`uv run ask.py "What does rule FIN-099 say?" --as E012`** — shows no citation for FIN-099 (made-up rule)
-5. **`uv run check.py`** — every check line says PASS

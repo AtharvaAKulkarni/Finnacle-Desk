@@ -1,19 +1,23 @@
-# Audit trail — FinnacleDesk Module 2
+# G.U.I.D.E. Audit Trail: Module 3a
 
-## Start, 2026-12-18T15:42:32Z
+This file is the student's record of how Module 3a was built. Each entry quotes the student's exact message and records what was done in response.
+
+## Start, 2026-12-19T10:34:40Z
 **Student said:**
 ```
 <role>
 
-Act as a careful Python engineer pairing with me. I am a student learning how retrieval-augmented generation (RAG) works, so explain your choices in plain words as you go.
+Act as a careful Python engineer pairing with me. I am a student learning how AI agents use tools, so explain your choices in plain words as you go.
 
 </role>
 
 <context>
 
-FinnacleDesk is a Finance help desk that runs on my laptop. Module 1 works: every message reaches `handle(message, asker)` in `handler.py`, which asks Gemini and shows the reply with its token counts.
+FinnacleDesk is a Finance help desk that runs on my laptop. Its chat page sends every message to `handle(message, asker)` in `handler.py`. Modules 1 and 2 already work: the desk answers Finance rule questions from the handbook and cites the rule ID.
 
-In this module the desk answers Finance questions from the company's handbook instead of from Gemini's memory. A finance team must be able to check every answer, so the desk finds the handbook rules closest to the question, gives them to Gemini, and shows as sources only the rules that the search really found. A rule ID that Gemini makes up, such as FIN-099, must never appear as a source.
+In this module the desk gets its first tool for private data: an employee's own expense claims. A bank or a finance team cares about one thing above all here: an employee must never see someone else's claims, however the question is worded. That is why the tool must learn who is asking from the system, never from the AI model, which only writes the tool's arguments.
+
+This is part 3a. Part 3b, later, builds the agent that decides when to call this tool. Until then the chat page can't use this tool, so check it with the commands in the success criteria, not in the chat page.
 
 </context>
 
@@ -21,39 +25,33 @@ In this module the desk answers Finance questions from the company's handbook in
 
 These files are given and already work. Read them before you plan, and use them as they are:
 
-- `build_index.py`: downloads the handbook (falling back to the saved copy in `handbook/`), cleans it, embeds each rule with Gemini (one `types.Content` per text) and stores it in Chroma. Only `split_into_rules()` is yours; it uses the given `RULE_ID_PATTERN`.
+- `finnacle_mcp_server/server.py`: an MCP server built with FastMCP. Its `search_handbook` tool is the pattern to follow: how a tool is declared, how its description is written, and how it reads who is asking.
 
-- `handbook_search.py`: `open_collection()` opens the index, and `embed_question()` turns a question into a vector. `search()` and `found_rule_ids()` are yours.
+- `mcp_runtime.py`: opens a fresh connection to the MCP server for each message and passes who is asking in the request's `_meta`. You don't need to change it.
 
-- `handler.py`: searches the handbook, gives the passages to Gemini, and uses `found_rule_ids()` to decide which rules to show as sources.
+- `tests/test_module3a.py`: the tests your work must pass. They are locked: don't change them. If you want an extra test, add it in a new file.
 
-- `tests/test_module2.py`: the tests your work must pass. They use the saved handbook, a fake embedder and a throwaway index, so they need no key. They are locked: don't change them. If you want an extra test, add it in a new file.
+- `data/expense_claims.csv` and `data/employees.csv`: synthetic claims and staff.
 
 </given>
 
 <task>
 
-Fill three functions, as their docstrings describe:
-
-1. `split_into_rules(text)` in `build_index.py`: one passage per rule, with rule_id, title, text and full_content.
-
-2. `search(question)` in `handbook_search.py`: the TOP_K closest passages, best first, each with a score from 0 to 1.
-
-3. `found_rule_ids(reply, passages)` in `handbook_search.py`: the rule IDs the reply names that the search found, in the order the reply first names them.
+Add one tool to `finnacle_mcp_server/server.py`: `get_my_expense_claims`. It returns the claims of the employee who is asking, newest first, as JSON.
 
 </task>
 
 <rules>
 
-- A rule's text runs from the end of its heading to the start of the next heading, so no rule swallows the next one.
+- Read the asker inside the tool with `getattr(ctx.request_context.meta, "asker_id", None)`. The meta is an object, not a dictionary. If there is no asker, raise an error that says so.
 
-- The score is 1 minus the cosine distance that Chroma returns, kept between 0 and 1.
+- Give the tool no inputs at all, so the model has no way to name an employee. Check that with a Pydantic model that accepts no fields.
 
-- `found_rule_ids()` is plain Python: no AI call. An ID the search didn't find is never returned.
+- Write the tool's description for the AI model: what it returns, each field and its format (dates as YYYY-MM-DD, amounts in rupees), and that it takes no input.
 
-- Don't change the given helpers, the download or the embedding, and keep `chromadb` at 1.5.9 as pinned. If you think a version is wrong, check PyPI rather than your memory.
+- Log to standard error only. The MCP server talks to the desk over standard output, so a single print breaks the connection.
 
-- Keys stay in `.env`; never print them.
+- Use the library versions already pinned in `pyproject.toml`: `mcp` 1.30.0. If you think a version is wrong, check PyPI rather than your memory, because these versions are newer than most training data.
 
 </rules>
 
@@ -61,53 +59,47 @@ Fill three functions, as their docstrings describe:
 
 The module is done when all of these are true, each shown with real output you have just printed:
 
-1. `uv run pytest tests/test_module2.py` passes (the live test is skipped).
+1. `uv run pytest tests/test_module3a.py` passes.
 
-2. `uv run build_index.py` ends with "Rules indexed: 12".
+2. `uv run tools_check.py --as E017` lists EXP-0033 and no claim of any other employee.
 
-3. `uv run ask.py "What is my meal limit?" --as E012` cites FIN-001, and its citations list only FIN-001 or other rules the reply names.
+3. `uv run tools_check.py --as E012` lists only E012's claims.
 
-4. `uv run ask.py "What does rule FIN-099 say?" --as E012` shows no citation for FIN-099.
-
-5. `uv run check.py` passes every line.
+4. `uv run check.py` passes every line.
 
 </success_criteria>
 
 <how_we_work>
 
-Follow the classroom G.U.I.D.E. workflow in `.kiro/steering/`. Before you write the requirements, ask me your questions in the questions file, and list any assumptions you are making. This module has one deliverable, the three functions; suggest anything more at the end in one line instead of building it.
+Follow the classroom G.U.I.D.E. workflow in `.kiro/steering/`. Before you write the requirements, ask me your questions in the questions file, and list any assumptions you are making. This module has one deliverable, the tool; suggest anything more at the end in one line instead of building it.
 
 </how_we_work>
 ```
-**Done:** Read all given files and handbook sample. Created guide-state.md and audit.md. Moving to Requirements stage.
-**Decision:** Starting module 2 — RAG with handbook search and citation filtering.
+**Done:** Read existing code (server.py, mcp_runtime.py, test_module3a.py, data files), created guide-docs structure for new module 3a.
+**Decision:** Starting Module 3a workflow from Requirements stage.
 
-## Requirements, 2026-12-18T15:50:27Z
+## Requirements, 2026-12-19T10:44:24Z
 **Student said:** "done"
-**Done:** Questions answered: Q1=C (heading in full_content only), Q2=C (log warning if count != 12), Q3=B (case-insensitive ID matching), Q4=A (each ID once), Q5=A (empty list on error). Writing requirements.md now.
-**Decision:** Assumptions approved by student.
+**Done:** Wrote requirement-verification-questions.md with six questions, received answers (all recommendations accepted: return all claim statuses, descriptive error messages, date-only formats for both fields, empty list for unknown employees, and CSV fields only).
+**Decision:** Requirements document written and ready for approval.
 
-## Requirements approval, 2026-12-18T15:52:38Z
+## Requirements Approval, 2026-12-19T10:44:59Z
 **Student said:** "approve"
-**Done:** Requirements approved. Moving to Execution plan.
-**Decision:** Requirements finalized: R1 (parse 12 rules with boundaries), R2 (semantic search with scores 0-1), R3 (filter citations to only found IDs), G1-G5 (guardrails).
+**Done:** Requirements approved. Document defines 8 functional requirements, 3 security guardrails, and test methods.
+**Decision:** Proceeding to Execution Plan stage.
 
-## Execution plan approval, 2026-12-18T15:56:39Z
+## Execution Plan, 2026-12-19T10:45:54Z
 **Student said:** "approve"
-**Done:** Execution plan approved. Moving to Code generation plan.
-**Decision:** Only build_index.py and handbook_search.py change; fill three functions with parsing, semantic search, and citation filtering.
+**Done:** Execution plan written covering one file to modify (server.py), four tests to run, eight implementation steps, and three risk mitigations.
+**Decision:** Proceeding to Code Generation Plan stage.
 
-## Code generation plan approval, 2026-12-18T15:57:55Z
+## Code Generation Plan, 2026-12-19T10:46:34Z
 **Student said:** "approve"
-**Done:** Code generation plan approved. Starting implementation.
-**Decision:** 18-step plan: Part 1 (split_into_rules with RULE_ID_PATTERN), Part 2 (search with embeddings and Chroma), Part 3 (found_rule_ids filtering), Part 4 (testing).
+**Done:** Code generation plan written with 9 steps and 24 checkboxes covering imports, input model, tool function, asker validation, CSV reading, filtering, sorting, JSON return, and testing.
+**Decision:** Proceeding to Code and Test Run stage.
 
-## Code and test run approval, 2026-12-18T16:04:21Z
-**Student said:** "approve"
-**Done:** Implementation complete. All tests pass. Moving to Finish.
-**Decision:** Three functions implemented: split_into_rules (12 rules parsed), search (semantic search with scores 0-1), found_rule_ids (citation filtering). pytest: 6 passed 1 skipped. build_index: 12 rules indexed. ask.py meal limit: cites FIN-001. ask.py FIN-099: no citation. check.py: 8/8 PASS.
+## Code and Test Run, 2026-12-19T10:53:19Z
+**Student said:** "Please make sure guide-docs/guide-state.md and audit.md are up to date. Then run git add -A and check the staged files for keys with this one command, which prints file names only: git grep --cached -lE "AIza[0-9A-Za-z_-]{30}|lsv2_[a-z]{2}_". Never open or search .env. If the command lists no files, show me the staged files, then commit with the message "Module 3a: the claims tool"."
+**Done:** Implemented get_my_expense_claims tool in server.py with empty input model, asker validation from metadata, CSV reading and filtering, sorting newest first, JSON return. All 24 checkboxes ticked. All tests pass: pytest 7/7, tools_check.py for E017 (only EXP-0033), E012 (EXP-0031 and EXP-0027 newest first), check.py 8/8. Test report written quoting real output.
+**Decision:** Code and test run complete, ready for Finish stage and commit.
 
-## Finish, 2026-12-18T16:04:41Z
-**Done:** Module 2 complete. Files changed: build_index.py (split_into_rules), handbook_search.py (search, found_rule_ids). Success criteria met: pytest passes, build_index shows 12 rules, ask.py meal limit cites FIN-001, ask.py FIN-099 has no citation, check.py all PASS.
-**Deliverable:** RAG system working: handbook parsed into 12 passages, semantic search with cosine similarity returns TOP_K best-first with scores 0-1, citation filtering ensures only actually-found rule IDs appear as sources (made-up FIN-099 never shown).
-**Decision:** Ready to stage and commit. Awaiting student's commit command.

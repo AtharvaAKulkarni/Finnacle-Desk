@@ -1,74 +1,73 @@
-# Execution plan — Module 2
+# Execution Plan: Module 3a - Expense Claims Tool
 
-## What will change
+## Overview
 
-**Files to modify:**
-1. `build_index.py` — fill the body of `split_into_rules(text)` function
-2. `handbook_search.py` — fill the bodies of `search(question)` and `found_rule_ids(reply, passages)` functions
+This module adds one secure tool to the MCP server. The work is small and focused: implement a function that reads CSV data, filters by employee ID, and returns JSON.
 
-**No other files change.** The given helpers (`RULE_ID_PATTERN`, `embed_passages()`, `build_index()` in `build_index.py`; `open_collection()`, `embed_question()` in `handbook_search.py`; `handler.py`, `main.py`, `ui/`, `tests/test_module2.py`) stay as they are.
+## Files to Add
 
-## Implementation order
+None. All work happens in existing files.
 
-### 1. Fill `split_into_rules(text)` in `build_index.py`
+## Files to Modify
 
-This function parses the cleaned handbook text into passages. The handbook has 12 rules, each starting with a heading that matches `RULE_ID_PATTERN`: `### **RULE-ID Title**`.
+### 1. `finnacle_mcp_server/server.py`
 
-**Implementation approach:**
-- Use `RULE_ID_PATTERN.finditer(text)` to find all headings and extract their rule_id, title, and position
-- For each heading, extract the text from right after the heading line to the start of the next heading (or end of text)
-- Trim leading/trailing whitespace from the text
-- Build `full_content` as `f"{rule_id} {title}\n\n{text}"`
-- If the count is not 12, log a warning (but still return the results)
-- Return the list of rule dicts
+**What will change:** Add the `get_my_expense_claims` tool function at the end of the file (after the comment "Module 3a: add the get_my_expense_claims tool below this line").
 
-### 2. Fill `search(question)` in `handbook_search.py`
+**Why:** This is where all MCP tools are registered. The existing `search_handbook` tool shows the exact pattern to follow.
 
-This function finds the TOP_K (5) closest passages to the question using semantic search.
+**What the tool will do:**
+1. Define an empty Pydantic input model (like `SearchHandbookInput` but with no fields)
+2. Declare the tool function with `@mcp.tool()` decorator
+3. Write a comprehensive docstring describing what it returns and that it takes no input
+4. Read `asker_id` from metadata using `asker_id_from(ctx)` helper
+5. If no asker_id, raise an error
+6. Read `data/expense_claims.csv` using Python's csv.DictReader
+7. Filter rows where `employee_id` matches the asker
+8. Sort filtered claims by `submitted_on` date, newest first
+9. Convert each claim to a dictionary with proper types (amount as number)
+10. Return JSON using `json.dumps()`
+11. Log the call to stderr using the logger
 
-**Implementation approach:**
-- Embed the question using `embed_question(question)`
-- Open the Chroma collection using `open_collection()`
-- Query the collection with `collection.query(query_embeddings=[embedding], n_results=TOP_K)`
-- For each result, build a dict with:
-  - `rule_id`, `title`, `text`, `source` from the metadata
-  - `score` = `max(0.0, min(1.0, 1.0 - distance))` (1 minus cosine distance, clamped to [0, 1])
-- Return the passages sorted by score descending (best first)
-- If errors occur (empty index, embedding failure), return an empty list
+## Tests to Write
 
-### 3. Fill `found_rule_ids(reply, passages)` in `handbook_search.py`
+No new tests. The locked test file `tests/test_module3a.py` already has seven tests that fully specify the tool's behavior.
 
-This function extracts rule IDs from the reply and filters them to only those the search found.
+## Tests to Run
 
-**Implementation approach:**
-- Use `RULE_ID.findall(reply)` to find all rule IDs in the reply
-- Normalize for case-insensitive matching: build a dict mapping uppercase IDs to their first occurrence in reply
-- Build a set of rule IDs from the passages (uppercase)
-- Filter the reply's IDs to only those in the passages set
-- Return them in first-mention order, no duplicates
+1. **Unit tests:** `uv run pytest tests/test_module3a.py` - must pass all tests
+2. **Manual tool check:** `uv run tools_check.py --as E017` - should list only EXP-0033
+3. **Manual tool check:** `uv run tools_check.py --as E012` - should list EXP-0031 and EXP-0027, newest first
+4. **Code quality:** `uv run check.py` - must pass all checks
 
-### 4. Run the tests
+## What We Will Not Do
 
-Run `uv run pytest tests/test_module2.py` to verify all tests pass (the live test will be skipped).
+- **No new data files:** Use existing `data/expense_claims.csv` and `data/employees.csv` as-is
+- **No changes to mcp_runtime.py:** The metadata passing already works
+- **No changes to test files:** Tests are locked
+- **No database or caching:** Read the CSV directly each time (simple and correct for this module's scope)
+- **No employee validation:** If an employee ID doesn't exist, return empty list (per FR7)
+- **No joining with employees.csv:** Return only fields from expense_claims.csv (per requirements)
 
-### 5. Build the index
+## Order of Work
 
-Run `uv run build_index.py` to verify it successfully parses 12 rules and builds the index.
+1. Add the empty input model (Pydantic BaseModel with no fields)
+2. Add the tool function skeleton with decorator and docstring
+3. Implement asker_id extraction and validation
+4. Implement CSV reading and filtering
+5. Implement sorting by submitted_on date
+6. Implement JSON formatting and return
+7. Add logging
+8. Run tests and fix any issues
 
-### 6. Test with the CLI
+## Risk Mitigation
 
-Run:
-- `uv run ask.py "What is my meal limit?" --as E012` — should cite FIN-001
-- `uv run ask.py "What does rule FIN-099 say?" --as E012` — should show no citation for FIN-099
+**Risk:** Accidentally allowing the model to specify an employee ID as input.
+**Mitigation:** The input model has no fields, enforced by Pydantic. Test `test_the_tool_takes_no_inputs()` verifies this.
 
-### 7. Run the full check
+**Risk:** Returning another employee's claims due to filtering bug.
+**Mitigation:** Filter with exact string match on employee_id. Tests verify E017 sees only EXP-0033, not E012's claims.
 
-Run `uv run check.py` to verify all integration checks pass.
+**Risk:** Breaking MCP connection with stdout output.
+**Mitigation:** Use only `logger` for output, never `print()`. Review code before testing.
 
-## What will NOT be done
-
-- **No changes to given helpers** — `RULE_ID_PATTERN`, `embed_passages()`, `build_index()`, `open_collection()`, `embed_question()` stay as they are
-- **No changes to handler, main, UI, or tests** — the given integration code stays unchanged
-- **No change to Chroma setup** — the cosine distance metric and collection structure are already correct
-- **No extra validation beyond logging** — if the handbook has the wrong number of rules, we log a warning but don't stop (the caller decides if that's a problem)
-- **No extra tests** — the given test file is locked; if we wanted to add tests, they would go in a new file, but the module prompt does not ask for extra tests

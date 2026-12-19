@@ -1,133 +1,53 @@
-# Code generation plan — Module 2
+# Code Generation Plan: Module 3a - Expense Claims Tool
 
-This is the step-by-step plan for filling the three functions. I will tick each checkbox as I complete the step.
+This plan lists every step needed to implement the `get_my_expense_claims` tool. Each checkbox will be ticked as the step is completed.
 
----
+## Steps
 
-## Part 1: split_into_rules() in build_index.py
+### 1. Import csv module
+- [x] Add `import csv` at the top of `finnacle_mcp_server/server.py` (after the existing imports)
 
-### Step 1: Find all rule headings
-- [x] Use `RULE_ID_PATTERN.finditer(text)` to find all headings that match `### **RULE-ID Title**`
-- [x] For each match, extract the rule_id (group 1), title (group 2), and the heading's position in the text
+### 2. Define empty input model
+- [x] Create `GetMyExpenseClaimsInput` class as a Pydantic BaseModel with no fields
+- [x] Add docstring: "The checked input of get_my_expense_claims. No fields: the tool takes no input."
 
----
+### 3. Create tool function signature
+- [x] Define `get_my_expense_claims(ctx: Context) -> str` function
+- [x] Add `@mcp.tool()` decorator
+- [x] Add comprehensive docstring describing what the tool returns, each field format, and that it takes no input
 
-### Step 2: Extract text between headings
-- [x] For each heading, get the text from the end of the heading line to the start of the next heading (or end of text)
-- [x] Find the newline after the heading, then extract from there to the next heading's position
-- [x] Strip leading/trailing whitespace from the text
+### 4. Implement asker validation
+- [x] Call `asker_id_from(ctx)` to get the asker's employee ID
+- [x] Check if asker_id is None
+- [x] If None, raise ValueError with message "Cannot retrieve claims: the asker's identity is missing"
+- [x] Add logging: `logger.info("get_my_expense_claims called by %s", asker_id)`
 
----
+### 5. Read CSV file
+- [x] Construct path to `data/expense_claims.csv` using `Path(__file__).parent.parent / "data" / "expense_claims.csv"`
+- [x] Open the CSV file with utf-8 encoding
+- [x] Create csv.DictReader to read rows as dictionaries
 
-### Step 3: Build rule dicts
-- [x] For each rule, create a dict with:
-  - `rule_id`: the extracted ID
-  - `title`: the extracted title
-  - `text`: the content between headings
-  - `full_content`: `f"{rule_id} {title}\n\n{text}"`
+### 6. Filter and collect claims
+- [x] Loop through CSV rows
+- [x] For each row where `employee_id` matches `asker_id`, add to results list
+- [x] Convert `amount` field from string to integer
+- [x] Keep all eight fields: claim_id, employee_id, expense_date, vendor, category, amount, status, decided_by, submitted_on
 
----
+### 7. Sort claims newest first
+- [x] Sort the results list by `submitted_on` field in descending order
+- [x] Use `sorted(claims, key=lambda c: c["submitted_on"], reverse=True)`
 
-### Step 4: Validate count and return
-- [x] Check if the number of rules is 12 (the expected count for the saved handbook)
-- [x] If not, log a warning with `logger.warning()` but still return the results
-- [x] Return the list of rule dicts
+### 8. Return JSON
+- [x] Convert the sorted list to JSON string using `json.dumps(result, ensure_ascii=False)`
+- [x] Return the JSON string
 
----
+### 9. Run all tests
+- [x] Run `uv run pytest tests/test_module3a.py` and verify all tests pass
+- [x] Run `uv run tools_check.py --as E017` and verify only EXP-0033 is listed
+- [x] Run `uv run tools_check.py --as E012` and verify only E012's claims appear, newest first
+- [x] Run `uv run check.py` and verify all checks pass
 
-## Part 2: search() in handbook_search.py
+## Success Criteria
 
-### Step 5: Embed the question
-- [x] Call `embed_question(question)` to get the question's embedding vector
-- [x] Wrap in try/except to catch errors (return empty list on failure)
+All checkboxes above are ticked, and all four test commands show passing results with real output quoted in the test report.
 
----
-
-### Step 6: Query the Chroma collection
-- [x] Call `open_collection()` to get the collection
-- [x] Query with `collection.query(query_embeddings=[embedding], n_results=TOP_K)`
-- [x] Extract the results: `ids`, `distances`, `metadatas` from the query result
-
----
-
-### Step 7: Build passage dicts with scores
-- [x] For each result (zip ids, distances, metadatas), build a dict with:
-  - `rule_id`, `title`, `text`, `source` from the metadata
-  - `score`: calculate as `max(0.0, min(1.0, 1.0 - distance))` (1 - cosine distance, clamped)
-- [x] Handle the case where Chroma returns results as nested lists (take first element)
-
----
-
-### Step 8: Sort and return
-- [x] Sort the passages by score descending (best first)
-- [x] Return the sorted list
-- [x] If any errors occur during the process, catch them and return an empty list
-
----
-
-## Part 3: found_rule_ids() in handbook_search.py
-
-### Step 9: Extract rule IDs from reply
-- [x] Use `RULE_ID.findall(reply)` to find all rule IDs in the reply text
-- [x] This gives a list of IDs in the order they appear in the reply
-
----
-
-### Step 10: Build the passages ID set
-- [x] Extract all `rule_id` values from the passages list
-- [x] Convert to uppercase for case-insensitive matching
-- [x] Store in a set for fast lookup
-
----
-
-### Step 11: Filter and deduplicate
-- [x] For each ID from the reply, convert to uppercase for comparison
-- [x] Check if it's in the passages ID set
-- [x] Keep only the first occurrence of each ID (no duplicates)
-- [x] Preserve the original case from the reply if needed, or return uppercase
-
----
-
-### Step 12: Return filtered IDs
-- [x] Return the list of filtered IDs in first-mention order
-
----
-
-## Part 4: Testing
-
-### Step 13: Run unit tests
-- [x] Run `uv run pytest tests/test_module2.py`
-- [x] Verify all tests pass (live test skipped)
-- [x] Check the output summary line
-
----
-
-### Step 14: Build the index
-- [x] Run `uv run build_index.py`
-- [x] Verify it ends with "Rules indexed: 12"
-- [x] Check that the index was successfully created in `chroma_data/`
-
----
-
-### Step 15: Test CLI - meal limit question
-- [x] Run `uv run ask.py "What is my meal limit?" --as E012`
-- [x] Verify the reply cites FIN-001
-- [x] Verify the citations list contains only FIN-001 or other rules the reply actually mentions
-
----
-
-### Step 16: Test CLI - made-up rule
-- [x] Run `uv run ask.py "What does rule FIN-099 say?" --as E012`
-- [x] Verify the reply has no citation for FIN-099
-- [x] Verify confidence level is "unsure" (since no valid rule was cited)
-
----
-
-### Step 17: Run full check
-- [x] Run `uv run check.py`
-- [x] Verify all checks print PASS
-
----
-
-### Step 18: Write test report
-- [x] Create a short test report quoting the real output from steps 13-17

@@ -1,8 +1,8 @@
-# G.U.I.D.E. State
+# G.U.I.D.E. State: Module 3a
 
-Module: 2 — RAG over the handbook
-Current stage: Finish (complete, ready to commit)
-Stages done: Start, Requirements, Execution plan, Code generation plan, Code and test run
+**Current stage:** Finish
+**Stages done:** Requirements, Execution Plan, Code Generation Plan, Code and Test Run
 
-Started: 2026-12-18T15:42:32Z
-Completed: 2026-12-18T16:04:41Z
+---
+
+This file tracks where the student is in the workflow. The agent reads it at every Start, and updates it at every Finish.

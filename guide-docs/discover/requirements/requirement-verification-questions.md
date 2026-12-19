@@ -1,83 +1,107 @@
-# Requirements questions — Module 2
+# Requirements Verification Questions: Module 3a
 
-These are the questions I need answered before writing the requirements.
-Mark your answer on the `[Answer]:` line under each question.
+These questions will help clarify the requirements before writing the requirements document.
 
 ---
 
-**Q1 — When splitting the handbook, should the heading line itself be included in the rule's text, or only the content after it?**
+## Question 1: Status field handling
+When returning expense claims, should the tool return claims with any status (pending, approved, rejected), or only specific statuses?
 
-Looking at the handbook, each rule starts with `### **FIN-001 Meals**`. The docstring says the text runs "from the end of its heading", but I want to confirm whether that includes the heading or not.
-
-- A. The heading line is NOT included in `text` — text starts right after the heading (recommended — matches "from the end of its heading")
-- B. The heading IS included in `text`
-- C. The heading goes in `full_content` but not in `text`
+**Options:**
+- A. Return all claims regardless of status
+- B. Return only pending claims
+- C. Return only approved claims
 - D. Other (please describe)
 
-[Answer]: C
+**Recommended:** A. Return all claims regardless of status
+
+**Reason:** An employee needs to see the full history of their expense claims to track what's pending, what was approved, and what might have been rejected.
+
+**[Answer]:** A
 
 ---
 
-**Q2 — Should `split_into_rules()` validate that exactly 12 rules are found, or just return whatever it finds?**
+## Question 2: Error message specificity
+When the tool is called with no asker_id in the metadata, what level of detail should the error message contain?
 
-The test expects 12 rules from the saved handbook. If the handbook is malformed or missing rules, should the function raise an error or just return what it parsed?
-
-- A. Return whatever rules are found — let the caller decide if the count is right (recommended — simpler, matches the docstring's job)
-- B. Raise an error if the count is not 12
-- C. Log a warning if the count is not 12, but return the results
+**Options:**
+- A. Generic "Missing required information"
+- B. Specific "No asker_id in request metadata"
+- C. Descriptive "Cannot retrieve claims: the asker's identity is missing"
 - D. Other (please describe)
 
-[Answer]: C
+**Recommended:** C. Descriptive "Cannot retrieve claims: the asker's identity is missing"
+
+**Reason:** The error message should be clear for debugging but not expose internal implementation details like "asker_id" or "metadata" which are system concepts.
+
+**[Answer]:** C
 
 ---
 
-**Q3 — When extracting rule IDs from the reply, should we match case-insensitively (fin-001) or only exact uppercase matches (FIN-001)?**
+## Question 3: Date field formats in CSV
+The CSV has expense_date and submitted_on fields. Should both be returned in the same format (YYYY-MM-DD), or should submitted_on include time?
 
-The handbook uses uppercase (FIN-001), and the prompt says Gemini should "cite its rule ID (e.g., FIN-001)". But Gemini might lowercase it.
-
-- A. Only exact uppercase matches like FIN-001 (recommended — matches the handbook format and the RULE_ID pattern)
-- B. Case-insensitive matching (fin-001 would match FIN-001)
-- C. Normalize the reply to uppercase before matching
+**Options:**
+- A. Both as YYYY-MM-DD (date only)
+- B. expense_date as YYYY-MM-DD, submitted_on as YYYY-MM-DDTHH:MM:SS
+- C. Both as YYYY-MM-DDTHH:MM:SS
 - D. Other (please describe)
 
-[Answer]: B
+**Recommended:** A. Both as YYYY-MM-DD (date only)
+
+**Reason:** The CSV data only contains dates without times, and the requirements specify "dates as YYYY-MM-DD", which suggests date-only format for all date fields.
+
+**[Answer]:** B
 
 ---
 
-**Q4 — Should `found_rule_ids()` preserve duplicate IDs if the reply mentions the same rule multiple times?**
+## Question 4: Empty result for unknown employee
+When an employee ID doesn't exist in the system (like E999 in the tests), should the tool return an empty list or an error?
 
-For example, if the reply says "FIN-001 covers meals (FIN-001 again)", should the returned list be `["FIN-001"]` or `["FIN-001", "FIN-001"]`?
+**Options:**
+- A. Return an empty list []
+- B. Raise an error "Unknown employee ID"
+- C. Return an error message in the result
+- D. Other (please describe)
 
-- A. Return each ID only once, in the order first mentioned (recommended — matches "the order the reply first names them")
-- B. Return every occurrence, including duplicates
-- C. Other (please describe)
+**Recommended:** A. Return an empty list []
 
-[Answer]: A
+**Reason:** The test `test_an_unknown_employee_gets_no_claims` expects an empty list. This is also more practical: a new employee with no claims yet is not an error condition.
 
----
-
-**Q5 — What should `search()` return when the collection is empty or the question cannot be embedded?**
-
-The function's job is to return passages, but errors can happen (empty index, embedding failure).
-
-- A. Return an empty list — let the caller handle the "no results" case (recommended — consistent with "no matches found")
-- B. Raise an exception
-- C. Other (please describe)
-
-[Answer]: A 
+**[Answer]:** A
 
 ---
 
-## My assumptions
+## Question 5: Field inclusion from employees.csv
+Should the tool include any employee information (name, department, grade) in the response, or only the fields from expense_claims.csv?
 
-These are things the prompt makes clear enough that I do not need to ask about them.
-I will build on them unless you tell me otherwise.
+**Options:**
+- A. Only fields from expense_claims.csv
+- B. Add employee name from employees.csv
+- C. Add employee name and department
+- D. Other (please describe)
 
-1. **Only the three named functions change.** The given helpers, download, embedding, and handler logic stay as they are.
-2. **`RULE_ID_PATTERN` is already defined** in `build_index.py` as `re.compile(r'### \*\*([A-Z]+-\d{3}) (.+?)\*\*', re.MULTILINE)`, which captures the rule ID and title from headings.
-3. **The handbook format is fixed:** Each rule is a level-3 heading (`###`) with the pattern `### **FIN-001 Title**`, followed by the rule's content, until the next heading.
-4. **`full_content` format is `f"{rule_id} {title}\n\n{text}"`** as stated in the docstring, which is what gets embedded.
-5. **Chroma's `query()` returns distances in the `distances` field**, which are cosine distances in [0, 2] for the cosine metric. Score = 1 - distance, clamped to [0, 1].
-6. **The `TOP_K` constant (5) is already defined** in `handbook_search.py` and should be used as the limit for search results.
-7. **The `RULE_ID` regex in `handbook_search.py`** (`r"\b[A-Z]+-\d{3}\b"`) is already defined for extracting rule IDs from text.
-8. **`found_rule_ids()` uses the `RULE_ID` regex** to find all rule IDs in the reply, then filters them against the passages list.
+**Recommended:** A. Only fields from expense_claims.csv
+
+**Reason:** The requirements state "each field and its format" for the claims. The test validates specific fields from the CSV. Adding employee data would be scope creep for this module.
+
+**[Answer]:** A
+
+---
+
+## Assumptions
+
+Based on the given files and tests, I am making these assumptions:
+
+1. **CSV reading:** The tool will read `data/expense_claims.csv` directly from the filesystem, following the same pattern that `handbook_search.py` likely uses for reading data files.
+
+2. **Sorting logic:** "Newest first" means sorting by `submitted_on` in descending order, as this is when the claim entered the system.
+
+3. **Field mapping:** All eight fields from the CSV (claim_id, employee_id, expense_date, vendor, category, amount, status, decided_by, submitted_on) will be included in the JSON output.
+
+4. **Amount format:** The amount field will be returned as a number (integer or float) in rupees, not as a string with currency symbol.
+
+5. **Empty decided_by field:** When a claim is pending and has no decided_by value (empty in CSV), it will be returned as an empty string or null in the JSON.
+
+6. **Logging standard:** The tool will log at INFO level (like search_handbook does) to stderr, logging who called it and basic execution information.
+

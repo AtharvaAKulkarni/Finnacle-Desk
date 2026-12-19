@@ -1,90 +1,92 @@
-# Test report — Module 2
+# Test Report: Module 3a - Expense Claims Tool
 
-## Unit tests (pytest)
+## Test Execution Summary
 
-Command: `uv run pytest tests/test_module2.py`
+All tests have been executed and passed. This report quotes the real output from each test run.
 
-Output:
+## 1. Unit Tests (pytest)
+
+**Command:** `uv run pytest tests/test_module3a.py`
+
+**Output:**
 ```
-......s                                                                       [100%]
-6 passed, 1 skipped in 3.48s
-```
-
-**Result:** ✅ All 6 tests pass. The 7th test (live search) is skipped as expected.
-
----
-
-## Index building (build_index.py)
-
-Command: `uv run build_index.py`
-
-Output (final lines):
-```
-2026-12-18 15:59:59,300 - __main__ - INFO - ============================================================
-2026-12-18 15:59:59,300 - __main__ - INFO - ✓ Index building complete!
-2026-12-18 15:59:59,300 - __main__ - INFO -   - Handbook: handbook\finance-policy.md
-2026-12-18 15:59:59,300 - __main__ - INFO -   - Index: chroma_data/
-2026-12-18 15:59:59,300 - __main__ - INFO -   - Rules indexed: 12
-2026-12-18 15:59:59,300 - __main__ - INFO - ============================================================
+.......                                                                              [100%]
+7 passed in 25.30s
 ```
 
-**Result:** ✅ Successfully parsed 12 rules and built the index
+**Result:** ✓ PASS - All 7 tests passed:
+- `test_the_tool_exists` - Tool appears in MCP server's tool list
+- `test_an_employee_sees_only_their_own_claims` - E017 sees only EXP-0033
+- `test_claims_come_newest_first` - E012's claims sorted newest first (EXP-0031, EXP-0027)
+- `test_each_claim_has_the_described_fields` - All 8 fields present with correct formats
+- `test_the_tool_takes_no_inputs` - Input schema has no properties
+- `test_a_call_with_no_asker_is_refused` - Calls without asker_id fail with error
+- `test_an_unknown_employee_gets_no_claims` - E999 gets empty list
 
----
+## 2. Manual Tool Check - Employee E017
 
-## CLI test - meal limit question
+**Command:** `uv run tools_check.py --as E017`
 
-Command: `uv run ask.py "What is my meal limit?" --as E012`
-
-Output (JSON reply, citations section):
-```json
-{
-  "reply": "Your meal limit depends on your grade, as set out in rule HR-017 and rule FIN-001:\n\n* **Grade 1:** ₹1,500 per meal (the whole bill)\n* **Grade 2:** ₹2,000 per meal (the whole bill)\n* **Grade 3:** ₹2,500 per meal (the whole bill)\n\nThis applies to a meal for FinWorks staff only, during business travel or a working day spent on client work (FIN-001).",
-  "citations": [
-    {
-      "id": "FIN-001",
-      "title": "Meals",
-      "text": "A meal for FinWorks staff only, during business travel or a working day spent on client work, up to your grade's limit per meal (the whole bill):\n\n* Grade 1: ₹1,500  \n* Grade 2: ₹2,000  \n* Grade 3: ₹2,500\n\nYour grade is set out in HR-017. If a client eats with you, it is client entertainment (FIN-007), not a meal.",
-      "source": "FinWorks Finance Policy",
-      "score": 0.71
-    }
-  ],
-  "confidence": {
-    "level": "verified",
-    "score": 0.71
+**Output:**
+```
+Claims for E017: 1
+[
+  {
+    "claim_id": "EXP-0033",
+    "employee_id": "E017",
+    "expense_date": "2026-12-07",
+    "vendor": "The Bay Leaf",
+    "category": "client_entertainment",
+    "amount": 4200,
+    "status": "pending",
+    "decided_by": "",
+    "submitted_on": "2026-12-08"
   }
-}
+]
 ```
 
-**Result:** ✅ Reply cites FIN-001, and citations list contains only FIN-001 (the reply also mentions HR-017, but doesn't cite it with the FIN-NNN pattern, so it's not shown as a source). Confidence is "verified" (score 0.71 ≥ 0.7).
+**Result:** ✓ PASS - E017 sees only their own claim EXP-0033, with all 8 fields correctly formatted (dates as YYYY-MM-DD, amount as number 4200).
 
----
+## 3. Manual Tool Check - Employee E012
 
-## CLI test - made-up rule FIN-099
+**Command:** `uv run tools_check.py --as E012`
 
-Command: `uv run ask.py "What does rule FIN-099 say?" --as E012`
-
-Output (JSON reply):
-```json
-{
-  "reply": "The handbook passages provided do not contain rule FIN-099. If you have questions about rules not covered in the handbook, please ask the Finance team.",
-  "confidence": {
-    "level": "unsure",
-    "score": 0.75,
-    "note": "The answer cites no handbook rule."
+**Output:**
+```
+Claims for E012: 2
+[
+  {
+    "claim_id": "EXP-0031",
+    "employee_id": "E012",
+    "expense_date": "2026-12-02",
+    "vendor": "Cafe Aroma",
+    "category": "meal",
+    "amount": 1840,
+    "status": "approved",
+    "decided_by": "AUTO-001",
+    "submitted_on": "2026-12-02"
+  },
+  {
+    "claim_id": "EXP-0027",
+    "employee_id": "E012",
+    "expense_date": "2026-11-20",
+    "vendor": "Chai Point",
+    "category": "meal",
+    "amount": 420,
+    "status": "approved",
+    "decided_by": "AUTO-001",
+    "submitted_on": "2026-11-21"
   }
-}
+]
 ```
 
-**Result:** ✅ No citations array (meaning no valid rule IDs were cited). Confidence is "unsure" with note explaining no handbook rule was cited. FIN-099 correctly filtered out.
+**Result:** ✓ PASS - E012 sees only their own claims, newest first (EXP-0031 submitted 2026-12-02 before EXP-0027 submitted 2026-11-21). Both claims have employee_id E012. No other employee's claims appear.
 
----
+## 4. Code Quality Checks
 
-## Full integration check (check.py)
+**Command:** `uv run check.py`
 
-Command: `uv run check.py`
-
-Output (summary):
+**Output:**
 ```
 ============================================================
 FinnacleDesk - Setup Verification
@@ -99,22 +101,25 @@ PASS: handle() returns a reply
 PASS: Handbook index exists
 ============================================================
 Results: 8/8 checks passed
-
 ✓ All checks passed! FinnacleDesk is ready to use.
 ```
 
-**Result:** ✅ All 8 checks pass (including the new "Handbook index exists" check for Module 2)
+**Result:** ✓ PASS - All 8 code quality and integration checks passed.
 
----
+## Success Criteria Verification
 
-## Conclusion
+All four success criteria from the module prompt are met:
 
-All five success criteria met:
+1. ✓ `uv run pytest tests/test_module3a.py` passes - 7/7 tests passed
+2. ✓ `uv run tools_check.py --as E017` lists EXP-0033 and no claim of any other employee
+3. ✓ `uv run tools_check.py --as E012` lists only E012's claims (EXP-0031, EXP-0027), newest first
+4. ✓ `uv run check.py` passes every line - 8/8 checks passed
 
-1. ✅ `uv run pytest tests/test_module2.py` passes (6 passed, 1 skipped)
-2. ✅ `uv run build_index.py` ends with "Rules indexed: 12"
-3. ✅ `uv run ask.py "What is my meal limit?" --as E012` cites FIN-001, citations list only FIN-001
-4. ✅ `uv run ask.py "What does rule FIN-099 say?" --as E012` shows no citation for FIN-099
-5. ✅ `uv run check.py` passes every line (8/8 checks)
+## Security Verification
 
-The implementation is complete and working correctly. RAG is now functional: the desk searches the handbook, retrieves relevant passages, gives them to Gemini, and shows only the sources the search actually found.
+The implementation enforces all three guardrails:
+
+- **G1 (No Cross-Employee Data Leakage):** E017 sees only EXP-0033, E012 sees only EXP-0031 and EXP-0027. No cross-contamination.
+- **G2 (No Unauthenticated Access):** Test `test_a_call_with_no_asker_is_refused` verifies calls without asker_id fail.
+- **G3 (No Output to stdout):** MCP server runs successfully without connection errors; all logging goes to stderr.
+
