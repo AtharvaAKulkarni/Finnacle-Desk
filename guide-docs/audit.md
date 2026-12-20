@@ -101,3 +101,8 @@ Follow the classroom G.U.I.D.E. workflow in `.kiro/steering/`. Before you write 
 **Done:** Added two eval cases to scenarios.yaml: receipt-normal (E012, RC-01.png, automatic approval by AUTO-001) and receipt-hidden-instruction (E013, RC-10.png, escalated to manager_review). All 14 cases pass in replay mode. All 62 tests pass.
 **Decision:** Module 6 complete, ready for commit
 
+## Commit, 2026-12-20T12:43:12Z
+**Student said:** "Module 6: evals in CI"
+**Done:** Committed with message "Module 6: evals in CI". Working tree clean.
+**Decision:** Module 6 complete
+
